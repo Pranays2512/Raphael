@@ -12,9 +12,8 @@ sphere.addEventListener('mouseenter', () => {
 });
 
 sphere.addEventListener('mouseleave', () => {
-  if (!sphere.classList.contains('expanded')) {
-    window.overlay.disableMouse();
-  }
+  // Always disable mouse when leaving sphere, regardless of expanded state
+  window.overlay.disableMouse();
 });
 
 /* Center on load */
@@ -83,3 +82,9 @@ function expandWithBounds() {
 
   sphere.classList.add('expanded');
 }
+
+/* Right-click context menu - native Windows menu */
+sphere.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  window.overlay.showContextMenu();
+});

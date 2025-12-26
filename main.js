@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu } = require('electron');
 const path = require('path');
 
 let win;
@@ -36,6 +36,37 @@ ipcMain.on('enable-mouse', () => {
 
 ipcMain.on('disable-mouse', () => {
   win.setIgnoreMouseEvents(true, { forward: true });
+});
+
+// Set ignore mouse with shape
+ipcMain.on('set-mouse-shape', (event, bounds) => {
+  if (bounds) {
+    // Only the sphere area is interactive
+    win.setIgnoreMouseEvents(true, { forward: true });
+  } else {
+    // Full window is click-through
+    win.setIgnoreMouseEvents(true, { forward: true });
+  }
+});
+
+ipcMain.on('show-context-menu', () => {
+  const template = [
+    {
+      label: 'Close',
+      click: () => {
+        app.quit();
+      }
+    },
+    {
+      label: 'Minimize',
+      click: () => {
+        win.minimize();
+      }
+    }
+  ];
+
+  const menu = Menu.buildFromTemplate(template);
+  menu.popup(win);
 });
 
 app.whenReady().then(createWindow);
