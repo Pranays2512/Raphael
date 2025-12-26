@@ -1,4 +1,4 @@
-// read_ui_hash_production.cpp - Production-Grade Vision + UI Hashing
+// read_ui_hash_production.cpp - Production-Grade Vision + UI Hashing + Java IPC
 #include <Windows.h>
 #include <UIAutomation.h>
 #include <wrl/client.h>
@@ -19,11 +19,12 @@ using namespace Microsoft::WRL;
 // ============================================================================
 // CONFIGURATION
 // ============================================================================
-#define DEBUG_OUTPUT 1  // Set to 0 for production (no console spam)
+#define DEBUG_OUTPUT 0 // Set to 0 for production (no console spam)
 #define MAX_DEPTH 25
 #define MAX_TEXT_LENGTH 500  // Prevent hash bloat from large text fields
 #define ENABLE_RETRY 1
 #define MAX_RETRIES 2
+#define PIPE_NAME "\\\\.\\pipe\\UIAutomationPipe"
 
 // ============================================================================
 // DETERMINISTIC HASH: FNV-1a (64-bit)
@@ -98,8 +99,29 @@ std::wstring GetRoleString(CONTROLTYPEID id) {
         case UIA_ToolBarControlTypeId: return L"Toolbar";
         case UIA_MenuControlTypeId: return L"Menu";
         case UIA_MenuItemControlTypeId: return L"MenuItem";
+        case UIA_HyperlinkControlTypeId: return L"Link";
         default: return L"Element";
     }
+}
+
+// ============================================================================
+// JSON ESCAPE HELPER
+// ============================================================================
+std::wstring EscapeJSON(const std::wstring& str) {
+    std::wstring result;
+    for (wchar_t c : str) {
+        switch (c) {
+            case L'\"': result += L"\\\""; break;
+            case L'\\': result += L"\\\\"; break;
+            case L'\n': result += L"\\n"; break;
+            case L'\r': result += L"\\r"; break;
+            case L'\t': result += L"\\t"; break;
+            default: 
+                if (c >= 32 && c < 127) result += c;
+                break;
+        }
+    }
+    return result;
 }
 
 // ============================================================================
@@ -114,6 +136,59 @@ struct ScanStats {
 
 uint64_t g_ScreenHash = FNV_OFFSET_BASIS;
 ScanStats g_Stats;
+HANDLE g_Pipe = INVALID_HANDLE_VALUE;
+
+// ============================================================================
+// SEND ELEMENT TO JAVA VIA PIPE
+// ============================================================================
+void SendElementToJava(
+    const std::wstring& type,
+    const std::wstring& text,
+    const RECT& rect,
+    BOOL isEnabled,
+    BOOL hasFocus,
+    const std::wstring& value,
+    int toggleState,
+    BOOL isSelected
+) {
+    if (g_Pipe == INVALID_HANDLE_VALUE) return;
+
+    // Build JSON line
+    std::wstringstream json;
+    json << L"{";
+    json << L"\"type\":\"" << EscapeJSON(type) << L"\",";
+    json << L"\"text\":\"" << EscapeJSON(text) << L"\",";
+    json << L"\"x\":" << rect.left << L",";
+    json << L"\"y\":" << rect.top << L",";
+    json << L"\"w\":" << (rect.right - rect.left) << L",";
+    json << L"\"h\":" << (rect.bottom - rect.top) << L",";
+    json << L"\"enabled\":" << (isEnabled ? L"true" : L"false") << L",";
+    json << L"\"focused\":" << (hasFocus ? L"true" : L"false");
+    
+    if (!value.empty()) {
+        json << L",\"value\":\"" << EscapeJSON(value) << L"\"";
+    }
+    if (toggleState >= 0) {
+        json << L",\"checked\":" << (toggleState == 1 ? L"true" : L"false");
+    }
+    if (isSelected) {
+        json << L",\"selected\":true";
+    }
+    
+    json << L"}\n";
+
+    // Convert to UTF-8
+    std::wstring wstr = json.str();
+    int len = WideCharToMultiByte(CP_UTF8, 0, wstr.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (len <= 0) return;
+    
+    std::vector<char> utf8(len);
+    WideCharToMultiByte(CP_UTF8, 0, wstr.c_str(), -1, &utf8[0], len, nullptr, nullptr);
+
+    // Write to pipe
+    DWORD written;
+    WriteFile(g_Pipe, utf8.data(), utf8.size() - 1, &written, nullptr);
+}
 
 // ============================================================================
 // RECURSIVE TREE WALKER WITH FULL STATE CAPTURE
@@ -296,6 +371,20 @@ void WalkTreeRecursive(
         HashCombine(g_ScreenHash, HashInt(expandState));
 
         // ====================================================================
+        // SEND TO JAVA
+        // ====================================================================
+        SendElementToJava(
+            GetRoleString(type),
+            name,
+            rect,
+            isEnabled,
+            hasKeyboardFocus,
+            value,
+            toggleState,
+            isSelected
+        );
+
+        // ====================================================================
         // DEBUG OUTPUT (Conditional)
         // ====================================================================
         #if DEBUG_OUTPUT
@@ -358,6 +447,38 @@ int main() {
     }
 
     // ========================================================================
+    // CREATE NAMED PIPE FOR JAVA COMMUNICATION
+    // ========================================================================
+    g_Pipe = CreateNamedPipeA(
+        PIPE_NAME,
+        PIPE_ACCESS_OUTBOUND,
+        PIPE_TYPE_BYTE | PIPE_WAIT,
+        1,
+        65536,  // 64KB output buffer
+        0,      // Input buffer (not used)
+        0,      // Default timeout
+        nullptr
+    );
+
+    if (g_Pipe == INVALID_HANDLE_VALUE) {
+        std::wcout << L"WARNING: Failed to create pipe. Data won't be sent to Java.\n";
+    } else {
+        std::wcout << L"Waiting for Java to connect to pipe...\n";
+        if (!ConnectNamedPipe(g_Pipe, nullptr)) {
+            DWORD err = GetLastError();
+            if (err != ERROR_PIPE_CONNECTED) {
+                std::wcout << L"WARNING: Java didn't connect (Error: " << err << L"). Continuing anyway.\n";
+                CloseHandle(g_Pipe);
+                g_Pipe = INVALID_HANDLE_VALUE;
+            } else {
+                std::wcout << L"Java connected successfully!\n";
+            }
+        } else {
+            std::wcout << L"Java connected successfully!\n";
+        }
+    }
+
+    // ========================================================================
     // CACHE REQUEST - ALL CRITICAL PROPERTIES
     // ========================================================================
     ComPtr<IUIAutomationCacheRequest> cacheReq;
@@ -403,6 +524,7 @@ int main() {
     ComPtr<IUIAutomationElement> root;
     if (FAILED(automation->GetRootElement(&root)) || !root) {
         std::wcout << L"ERROR: Failed to get root element.\n";
+        if (g_Pipe != INVALID_HANDLE_VALUE) CloseHandle(g_Pipe);
         CoUninitialize();
         return 1;
     }
@@ -423,6 +545,27 @@ int main() {
 
     auto endTime = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(endTime - startTime);
+
+    // ========================================================================
+    // SEND END MARKER TO JAVA
+    // ========================================================================
+    if (g_Pipe != INVALID_HANDLE_VALUE) {
+        std::stringstream endMarker;
+        endMarker << "{\"__END__\":true,";
+        endMarker << "\"hash\":" << g_ScreenHash << ",";
+        endMarker << "\"totalElements\":" << g_Stats.totalElements << ",";
+        endMarker << "\"scanTime\":" << duration.count() << "}\n";
+        
+        std::string msg = endMarker.str();
+        DWORD written;
+        WriteFile(g_Pipe, msg.c_str(), msg.length(), &written, nullptr);
+        
+        FlushFileBuffers(g_Pipe);
+        DisconnectNamedPipe(g_Pipe);
+        CloseHandle(g_Pipe);
+        
+        std::wcout << L"\nData sent to Java successfully!\n";
+    }
 
     // ========================================================================
     // PRINT RESULTS
