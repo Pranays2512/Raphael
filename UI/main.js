@@ -20,14 +20,16 @@ function createWindow() {
     }
   });
 
-  win.loadFile('index.html');
+  win.loadFile('./public/index.html');
 
   // IMPORTANT: maximize, NOT fullscreen
   win.maximize();
 
   // Click-through by default
   win.setIgnoreMouseEvents(true, { forward: true });
-  win.setAlwaysOnTop(true, 'screen-saver');
+  
+  // Set always on top but below taskbar level
+  win.setAlwaysOnTop(true, 'normal');
 }
 
 ipcMain.on('enable-mouse', () => {
