@@ -40,12 +40,22 @@ desktop.ini
 .idea/
 *.swp
 *.swo
+*.iml
 
 # =========================
 # Logs
 # =========================
 logs/
 *.log
+
+# =========================
+# Android / Gradle
+# =========================
+.gradle/
+local.properties
+.cxx/
+captures/
+.externalNativeBuild/
 
 # =========================
 # Optional: package-lock
