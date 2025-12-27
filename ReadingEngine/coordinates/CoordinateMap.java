@@ -1,5 +1,5 @@
 // coordinates/CoordinateMap.java - Production-Grade with Schema-Based Compression
-package coordinates;
+package ReadingEngine.coordinates;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;

@@ -26,5 +26,5 @@ sourceSets {
 }
 
 application {
-    mainClass = 'coordinates.CoordinateMap'
+    mainClass = 'ReadingEngine.coordinates.CoordinateMap'
 }
