@@ -20,7 +20,7 @@ sourceSets {
     main {
         java {
             srcDirs = ['.']
-            include 'coordinates/**'
+            include 'ReadingEngine/coordinates/**'
         }
     }
 }
