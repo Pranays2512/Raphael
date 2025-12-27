@@ -62,3 +62,43 @@ captures/
 # (keep this if you want reproducible builds)
 # =========================
 # package-lock.json
+
+# =========================
+# Generated / temporary build files
+# =========================
+generated/
+tmp/
+
+# Java / JVM
+*.class
+*.jar
+*.war
+*.ear
+
+# Gradle build outputs (already covered by build/ but keep explicit)
+build/
+
+# C / C++ build artifacts
+*.o
+*.obj
+*.elf
+*.out
+*.exe
+*.dll
+*.so
+*.dylib
+*.lib
+
+# Visual Studio / Windows
+.vs/
+*.pdb
+desktop.ini
+
+# Coverage and test output
+coverage/
+.nyc_output/
+
+# Temporary files created by editors, tools
+*~
+.#*
+
